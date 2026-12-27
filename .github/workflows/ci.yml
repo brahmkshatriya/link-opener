@@ -34,8 +34,10 @@ jobs:
         run: |
           ./gradlew --no-daemon --stacktrace --no-configuration-cache \
             -PVERSION_NAME=0.0.0-ci \
-            :lib:testDebugUnitTest \
-            :lib:publishReleasePublicationToReleaseShardRepository
+            :lib:testAndroidHostTest \
+            :lib:jvmTest \
+            :lib:linuxX64Test \
+            :lib:publishAllPublicationsToReleaseShardRepository
           python3 scripts/prepare-maven-central-bundle.py \
             --repository build/maven-release-shard \
             --staging build/central-check \

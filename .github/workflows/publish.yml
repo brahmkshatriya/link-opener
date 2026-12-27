@@ -64,8 +64,10 @@ jobs:
           ORG_GRADLE_PROJECT_VERSION_NAME: ${{ needs.prepare.outputs.version }}
         run: |
           ./gradlew --no-daemon --stacktrace --no-configuration-cache \
-            :lib:testDebugUnitTest \
-            :lib:publishReleasePublicationToReleaseShardRepository
+            :lib:testAndroidHostTest \
+            :lib:jvmTest \
+            :lib:linuxX64Test \
+            :lib:publishAllPublicationsToReleaseShardRepository
           python3 scripts/prepare-maven-central-bundle.py \
             --repository build/maven-release-shard \
             --staging release/verified \
