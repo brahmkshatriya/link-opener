@@ -1,6 +1,10 @@
+@file:OptIn(org.jetbrains.kotlin.gradle.ExperimentalWasmDsl::class)
+
+import com.android.build.api.variant.KotlinMultiplatformAndroidComponentsExtension
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RelativePath
 import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Classpath
 import org.gradle.api.tasks.Input
@@ -15,7 +19,8 @@ import org.gradle.jvm.tasks.Jar
 import java.io.File
 
 plugins {
-    alias(libs.plugins.androidLibrary)
+    alias(libs.plugins.kotlinMultiplatform)
+    alias(libs.plugins.androidKmpLibrary)
     `maven-publish`
 }
 
@@ -25,50 +30,106 @@ val minSdkLevel = libs.versions.minSdk.get().toInt()
 val trampolineKotlinc = configurations.create("trampolineKotlinc") { isCanBeConsumed = false }
 val trampolineCompileOnly = configurations.create("trampolineCompileOnly") { isCanBeConsumed = false }
 
-android {
-    namespace = "dev.brahmkshatriya.linkopener"
-    compileSdk {
-        version = release(compileSdkLevels[0]) { minorApiLevel = compileSdkLevels[1] }
-    }
-
-    defaultConfig {
-        minSdk = minSdkLevel
-    }
-
-    publishing {
-        singleVariant("release") {
-            withSourcesJar()
-        }
-    }
-}
-
 kotlin {
     explicitApi()
     jvmToolchain(21)
+
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+    }
+
+    jvm()
+
+    android {
+        namespace = "dev.brahmkshatriya.linkopener"
+        compileSdk {
+            version = release(compileSdkLevels[0]) { minorApiLevel = compileSdkLevels[1] }
+        }
+        minSdk = minSdkLevel
+        androidResources.enable = true
+        withHostTest {}
+    }
+
+    linuxX64()
+    linuxArm64()
+    mingwX64()
+    macosArm64()
+    iosArm64()
+    iosSimulatorArm64()
+    wasmJs { browser() }
+
+    sourceSets {
+        commonMain.dependencies {
+            api(libs.kotlinx.coroutines.core)
+        }
+
+        androidMain.dependencies {
+            api(libs.kotlinx.coroutines.android)
+            implementation(libs.androidx.core.ktx)
+        }
+
+        val commonTest = commonTest.get().apply {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.test)
+            }
+        }
+
+        val desktopNativeMain = create("desktopNativeMain") {
+            dependsOn(commonMain.get())
+        }
+        val linuxMain = create("linuxMain") {
+            dependsOn(desktopNativeMain)
+        }
+        linuxX64Main { dependsOn(linuxMain) }
+        linuxArm64Main { dependsOn(linuxMain) }
+
+        val macosMain = create("macosMain") {
+            dependsOn(desktopNativeMain)
+        }
+        macosArm64Main { dependsOn(macosMain) }
+
+        mingwX64Main { dependsOn(desktopNativeMain) }
+
+        val iosMain = create("iosMain") {
+            dependsOn(commonMain.get())
+        }
+        iosArm64Main { dependsOn(iosMain) }
+        iosSimulatorArm64Main { dependsOn(iosMain) }
+
+        named("androidHostTest") {
+            dependsOn(commonTest)
+            dependencies {
+                implementation(libs.kotlin.test.junit)
+                implementation(libs.junit)
+            }
+        }
+        jvmTest { dependsOn(commonTest) }
+        linuxX64Test { dependsOn(commonTest) }
+        linuxArm64Test { dependsOn(commonTest) }
+        mingwX64Test { dependsOn(commonTest) }
+        macosArm64Test { dependsOn(commonTest) }
+        iosArm64Test { dependsOn(commonTest) }
+        iosSimulatorArm64Test { dependsOn(commonTest) }
+        wasmJsTest { dependsOn(commonTest) }
+    }
 }
 
 dependencies {
-    api(libs.kotlinx.coroutines.android)
-    implementation(libs.androidx.core.ktx)
-
     trampolineKotlinc(libs.kotlin.compiler.embeddable)
     trampolineCompileOnly(libs.kotlin.stdlib)
-
-    testImplementation(libs.kotlin.test.junit)
-    testImplementation(libs.junit)
 }
 
-androidComponents {
+extensions.configure<KotlinMultiplatformAndroidComponentsExtension>("androidComponents") {
     val trampolineSources = layout.projectDirectory.dir("src/trampoline/kotlin")
     val sdkDir = sdkComponents.sdkDirectory
     val bootClasspath = sdkComponents.bootClasspath
 
     onVariants { variant ->
-        val variantName = variant.name.replaceFirstChar(Char::uppercaseChar)
         val compileDex = tasks.register<CompileTrampolineDexTask>(
-            "compile${variantName}TrampolineDex",
+            "compileAndroidTrampolineDex",
         ) {
-            description = "Compiles the zero-stdlib Link Opener trampoline DEX bundled into ${variant.name} AAR assets."
+            description = "Compiles the zero-stdlib Link Opener trampoline DEX bundled into Android AAR assets."
             sourceDir.set(trampolineSources)
             minSdk.set(minSdkLevel)
             sdkDirectory.set(sdkDir)
@@ -82,7 +143,7 @@ androidComponents {
         )
 
         tasks.withType<Test>().configureEach {
-            if (name.equals("test${variantName}UnitTest", ignoreCase = true)) {
+            if (name.contains("AndroidHostTest", ignoreCase = true)) {
                 dependsOn(compileDex)
                 val dexFile = compileDex.flatMap { it.assetsOutDir.file("link-opener/classes.dex") }
                 inputs.file(dexFile)
@@ -101,38 +162,55 @@ val javadocJar = tasks.register<Jar>("javadocJar") {
     from(rootProject.file("README.md"))
 }
 
-afterEvaluate {
-    publishing {
-        publications {
-            register<MavenPublication>("release") {
-                from(components["release"])
-                artifact(javadocJar)
-                pom {
-                    name.set("Link Opener")
-                    description.set("On-device dynamic Android link-opener helper APK generator and manager")
-                    url.set("https://github.com/brahmkshatriya/link-opener")
-                    inceptionYear.set("2026")
-                    licenses {
-                        license {
-                            name.set("The Apache Software License, Version 2.0")
-                            url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
-                            distribution.set("repo")
-                        }
-                    }
-                    developers {
-                        developer {
-                            id.set("brahmkshatriya")
-                            name.set("Brahm Kshatriya")
-                            url.set("https://github.com/brahmkshatriya")
-                        }
-                    }
-                    scm {
-                        url.set("https://github.com/brahmkshatriya/link-opener")
-                        connection.set("scm:git:https://github.com/brahmkshatriya/link-opener.git")
-                        developerConnection.set("scm:git:ssh://git@github.com/brahmkshatriya/link-opener.git")
+tasks.withType<Jar>().configureEach {
+    if (name == "sourcesJar" || name.endsWith("SourcesJar")) {
+        includeEmptyDirs = false
+        eachFile {
+            if (name.endsWith(".kt")) {
+                val regex = Regex("""^package\s+([A-Za-z_][A-Za-z0-9_.]*)""")
+                val pkg = file.useLines { lines ->
+                    lines.map(String::trim)
+                        .firstNotNullOfOrNull { regex.find(it)?.groupValues?.get(1) }
+                }
+                if (!pkg.isNullOrBlank()) {
+                    val sourceSetPrefix = relativePath.segments.firstOrNull()
+                    val pkgSegments = pkg.split('.').toTypedArray()
+                    relativePath = if (sourceSetPrefix != null && relativePath.segments.size >= 2) {
+                        RelativePath(true, sourceSetPrefix, *pkgSegments, name)
+                    } else {
+                        RelativePath(true, *pkgSegments, name)
                     }
                 }
             }
+        }
+    }
+}
+
+publishing.publications.withType<MavenPublication>().configureEach {
+    artifact(javadocJar)
+    pom {
+        name.set("Link Opener")
+        description.set("Cross-platform dynamic URL & custom-scheme link-opener registration library for Android and Desktop")
+        url.set("https://github.com/brahmkshatriya/link-opener")
+        inceptionYear.set("2026")
+        licenses {
+            license {
+                name.set("The Apache Software License, Version 2.0")
+                url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
+                distribution.set("repo")
+            }
+        }
+        developers {
+            developer {
+                id.set("brahmkshatriya")
+                name.set("Brahm Kshatriya")
+                url.set("https://github.com/brahmkshatriya")
+            }
+        }
+        scm {
+            url.set("https://github.com/brahmkshatriya/link-opener")
+            connection.set("scm:git:https://github.com/brahmkshatriya/link-opener.git")
+            developerConnection.set("scm:git:ssh://git@github.com/brahmkshatriya/link-opener.git")
         }
     }
 }

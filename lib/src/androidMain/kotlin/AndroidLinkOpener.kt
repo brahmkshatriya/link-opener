@@ -27,39 +27,6 @@ import java.io.File
 import kotlin.concurrent.Volatile
 
 /**
- * Another installed Android app currently claiming one or more web link hosts in system link
- * handling (for example, a verified official app with "Open supported links" enabled).
- *
- * @property packageName Android package name of the conflicting app.
- * @property label Human-readable application label of the conflicting app.
- */
-public data class ConflictingLinkApp(
-    public val packageName: String,
-    public val label: String,
-)
-
-/**
- * Snapshot describing the current state of the dynamically generated Android helper APK.
- *
- * @property installed Whether the helper APK (`config.helperPackage`) is currently installed on device.
- * @property needsUpdate Whether installing or updating the helper APK is needed to match the active rules.
- * @property ruleCount Number of canonicalized rules currently synced.
- * @property httpHosts Distinct `http`/`https` hosts declared in the active rules.
- * @property approvedHttpHosts Subset of [httpHosts] currently approved in Android's "Open by default" settings.
- * @property claimedHttpHosts Subset of unapproved [httpHosts] currently claimed by another non-browser app.
- * @property customSchemes Distinct non-HTTP custom schemes declared in the active rules.
- */
-public data class LinkOpenerStatus(
-    public val installed: Boolean = false,
-    public val needsUpdate: Boolean = false,
-    public val ruleCount: Int = 0,
-    public val httpHosts: List<String> = emptyList(),
-    public val approvedHttpHosts: Set<String> = emptySet(),
-    public val claimedHttpHosts: Map<String, ConflictingLinkApp> = emptyMap(),
-    public val customSchemes: List<String> = emptyList(),
-)
-
-/**
  * High-level Android manager that tracks dynamic [LinkRule]s, builds and signs the on-device
  * helper APK using the library's bundled trampoline DEX, launches Android's package installer,
  * and opens Android's "Open by default" settings page for the helper package.

@@ -50,19 +50,33 @@ def validate_companions(pom: Path) -> None:
             raise SystemExit(f"{primary} requires {companion.name} for Maven Central")
 
 
-def validate_targets(group_root: Path, version: str) -> None:
-    module = "lib"
-    module_dir = group_root / module / version
-    pom = module_dir / f"{module}-{version}.pom"
-    if not pom.is_file():
-        raise SystemExit(f"Missing publication: {module}")
-    metadata = pom.with_suffix(".module")
-    if not metadata.is_file():
-        raise SystemExit(f"Missing Gradle module metadata: {module}")
-    if "SNAPSHOT" in metadata.read_text().upper():
-        raise SystemExit(f"Snapshot dependency in {metadata}")
+REQUIRED_KMP_MODULES = (
+    "lib",
+    "lib-android",
+    "lib-jvm",
+    "lib-linuxx64",
+    "lib-linuxarm64",
+    "lib-mingwx64",
+    "lib-macosarm64",
+    "lib-iosarm64",
+    "lib-iossimulatorarm64",
+    "lib-wasm-js",
+)
 
-    aar = module_dir / f"{module}-{version}.aar"
+
+def validate_targets(group_root: Path, version: str) -> None:
+    for module in REQUIRED_KMP_MODULES:
+        module_dir = group_root / module / version
+        pom = module_dir / f"{module}-{version}.pom"
+        if not pom.is_file():
+            raise SystemExit(f"Missing publication: {module}")
+        metadata = pom.with_suffix(".module")
+        if not metadata.is_file():
+            raise SystemExit(f"Missing Gradle module metadata: {module}")
+        if "SNAPSHOT" in metadata.read_text().upper():
+            raise SystemExit(f"Snapshot dependency in {metadata}")
+
+    aar = group_root / "lib-android" / version / f"lib-android-{version}.aar"
     if not aar.is_file():
         raise SystemExit(f"Missing Android AAR: {aar}")
     dex_entry = "assets/link-opener/classes.dex"
@@ -70,7 +84,7 @@ def validate_targets(group_root: Path, version: str) -> None:
         if dex_entry not in archive.namelist() or not archive.getinfo(dex_entry).file_size:
             raise SystemExit(f"Missing or empty bundled trampoline DEX in {aar.name}: {dex_entry}")
 
-    print(f"Verified {module}:{version} AAR publication and bundled {dex_entry}")
+    print(f"Verified {len(REQUIRED_KMP_MODULES)} KMP publications for {version} and bundled {dex_entry}")
 
 
 def main() -> None:
